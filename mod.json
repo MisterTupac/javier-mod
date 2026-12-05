@@ -1,0 +1,19 @@
+{
+	"geode": "4.2.0",
+	"gd": {
+		"win": "2.2091",
+		"android": "2.2091",
+		"mac": "2.2091",
+		"ios": "2.2091"
+	},
+	"id": "custom.javier_level",
+	"name": "Javier Main Level",
+	"developer": "JavierCreator",
+	"description": "Adds an official-style 2.2 Extreme Demon level named Javier right after Dash with hyper-dense 2.2 decoration (~82k objects), camera triggers, shaders, and Swing/Wave gameplay.",
+	"version": "v1.0.1",
+	"resources": {
+		"files": [
+			"resources/javier.txt"
+		]
+	}
+}
