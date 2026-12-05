@@ -13,7 +13,7 @@ static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
     level->m_levelID = JAVIER_LEVEL_ID;
     level->m_levelName = "Javier";
     level->m_creatorName = "RobTop";
-    level->m_levelType = GJLevelType::Local;
+    level->m_levelType = GJLevelType::Main;
     level->m_difficulty = GJDifficulty::Demon;
     level->m_demon = true;
     level->m_demonDifficulty = 5; // Extreme Demon
