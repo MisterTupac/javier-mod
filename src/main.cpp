@@ -22,10 +22,10 @@ static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
     level->m_levelName = "Javier";
     level->m_creatorName = "RobTop";
     level->m_levelType = GJLevelType::Main;
-    level->m_difficulty = GJDifficulty::Demon;
-    level->m_demon = true;
-    level->m_demonDifficulty = 7; // Extreme Demon — максимальная сложность (красное лицо)
-    level->m_stars = 10;
+    level->m_difficulty = GJDifficulty::Harder; // HARDEN = красное лицо (оранжевое = обычный Hard)
+    level->m_demon = false;
+    level->m_demonDifficulty = 0;
+    level->m_stars = 7; // Harder обычно 7★
     level->m_coins = 3;
     level->m_songID = JAVIER_SONG_ID; // кастомный трек с Newgrounds
     level->m_audioTrack = 0;
@@ -96,7 +96,7 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
             if (auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
                 if (lvl->m_levelID == JAVIER_LEVEL_ID && lvl->m_levelName == "Javier") {
                     g_javierPageIndex = static_cast<int>(i);
-                    this->showDebugPopup(lvl);
+                    this->showDebugPopup(scroll, static_cast<GJGameLevel*>(objs->objectAtIndex(i)));
                     return;
                 }
             }
@@ -114,7 +114,7 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
                     scroll->updatePages();
                     g_javierPageIndex = static_cast<int>(i);
                     log::info("Javier: replaced slot 23 at index {}", i);
-                    this->showDebugPopup(javier);
+                    this->showDebugPopup(scroll, javier);
                     return;
                 }
             }
@@ -133,16 +133,37 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         scroll->updatePages();
         g_javierPageIndex = insertAt;
         log::info("Javier: page inserted at index {}", insertAt);
-        this->showDebugPopup(javier);
+        this->showDebugPopup(scroll, javier);
     }
 
-    void showDebugPopup(GJGameLevel* lvl) {
+    void showDebugPopup(BoomScrollLayer* scroll, GJGameLevel* lvl) {
         if (g_debugShown || !lvl) return;
         g_debugShown = true;
         std::string msg = fmt::format(
-            "levelString: {} bytes\npage index: {}\nsongID: {}\ndemonDiff: {}",
-            lvl->m_levelString.size(), g_javierPageIndex, lvl->m_songID, lvl->m_demonDifficulty
+            "bytes: {} song: {} jpage: {}\n",
+            lvl->m_levelString.size(), lvl->m_songID, g_javierPageIndex
         );
-        FLAlertLayer::create("Javier v1.0.7", msg, "OK")->show();
+        // Дамп скролла: индекс | id уровня | имя | дверь Тауэра?
+        auto objs = scroll ? scroll->m_dynamicObjects : nullptr;
+        auto pages = scroll ? scroll->m_pages : nullptr;
+        if (objs) {
+            for (size_t i = 0; i < objs->count() && i < 40; i++) {
+                std::string nm = "?";
+                int id = -999;
+                if (auto l = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
+                    id = l->m_levelID;
+                    nm = l->m_levelName;
+                    if (nm.size() > 12) nm = nm.substr(0, 12);
+                }
+                std::string door = "";
+                if (pages && i < pages->count()) {
+                    if (auto pg = typeinfo_cast<LevelPage*>(pages->objectAtIndex(i))) {
+                        if (pg->m_secretDoor) door = " DOOR";
+                    }
+                }
+                msg += fmt::format("{}:{}:{}{}\n", i, id, nm, door);
+            }
+        }
+        FLAlertLayer::create("Javier v1.0.8", msg, "OK")->show();
     }
 };
