@@ -176,6 +176,26 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
                 break;
             }
         }
+        // 3b) Привязать страницу к нашему объекту напрямую.
+        // updatePages может переиспользовать ноды LevelPage со старым m_level
+        // (заглушка): баннер тогда правильный, а играет пустышка.
+        // Чиним хирургически: трогаем только страницу, чей m_level уже слота 24.
+        if (g_javierPageIndex >= 0 && scroll->m_pages
+            && (size_t)g_javierPageIndex < scroll->m_pages->count()) {
+            if (auto pg = typeinfo_cast<LevelPage*>(
+                scroll->m_pages->objectAtIndex(static_cast<unsigned int>(g_javierPageIndex)))) {
+                auto cur = pg->m_level;
+                if (cur && cur->m_levelID == JAVIER_LEVEL_ID && !isOurJavier(cur)) {
+                    auto oursObj = typeinfo_cast<GJGameLevel*>(
+                        objs->objectAtIndex(static_cast<unsigned int>(g_javierPageIndex)));
+                    if (oursObj && isOurJavier(oursObj)) {
+                        pg->m_level = oursObj;
+                        pg->updateDynamicPage(oursObj);
+                        log::info("Javier: page m_level rebound to full object");
+                    }
+                }
+            }
+        }
         log::info("Javier v1.0.11: page {}", g_javierPageIndex);
         this->applyJavierBg();
     }
