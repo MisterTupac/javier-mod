@@ -7,7 +7,7 @@
 using namespace geode::prelude;
 
 // Javier — главный уровень в слоте 24, сразу после заглушки 23.
-// v1.0.14: объект подменяется во ВСЕХ точках заполнения страниц,
+// v1.0.15: объект подменяется во ВСЕХ точках заполнения страниц,
 // красный фон только на видимой странице Javier (без борьбы с игрой),
 // страховка на входе в уровень.
 constexpr int JAVIER_LEVEL_ID = 24;
@@ -188,7 +188,7 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
             }
         }
         this->maybePaintJavierBg();
-        log::info("Javier v1.0.14: page {}", g_javierPageIndex);
+        log::info("Javier v1.0.15: page {}", g_javierPageIndex);
     }
 };
 
