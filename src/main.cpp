@@ -2,29 +2,25 @@
 #include <Geode/modify/GameLevelManager.hpp>
 #include <Geode/modify/LevelSelectLayer.hpp>
 #include <Geode/modify/LevelPage.hpp>
+#include <map>
 
 using namespace geode::prelude;
 
 // Javier — главный уровень в слоте 23 (в 2.209 заглушка "coming soon").
-// v1.0.9: без дебаг-попапа; один кэшированный объект; чистка дублей слота 23;
-// красный фон только на странице Javier, на соседних возвращается обычный.
+// v1.0.10: свежий объект на каждый запрос (без общего синглтона),
+// чужые страницы не трогаем (красим только Javier),
+// чистка дублей слота 23, временная диагностика размера строки в имени.
 constexpr int JAVIER_LEVEL_ID = 23;
 constexpr int DASH_LEVEL_ID = 22;
 constexpr int JAVIER_SONG_ID = 508054; // At The Speed Of Light (Newgrounds)
 
 // Индекс страницы Javier в скролле. -1 = пока неизвестен.
 static int g_javierPageIndex = -1;
-// Единственный объект Javier на всю сессию (один и тот же указатель везде).
-static GJGameLevel* g_cachedJavier = nullptr;
-// Исходный цвет фона (чтобы убирать красный на соседних страницах).
-static bool g_bgInit = false;
-static cocos2d::ccColor3B g_origBgColor{255, 255, 255};
+// Запомненные цвета фона чужих страниц (кладём обратно, если был залипший красный).
+static std::map<int, cocos2d::ccColor3B> g_pageColors;
 
-static GJGameLevel* cachedJavier() {
-    if (g_cachedJavier) return g_cachedJavier;
-    auto level = GJGameLevel::create();
+static void fillJavier(GJGameLevel* level) {
     level->m_levelID = JAVIER_LEVEL_ID;
-    level->m_levelName = "Javier";
     level->m_creatorName = "RobTop";
     level->m_levelType = GJLevelType::Main;
     level->m_difficulty = GJDifficulty::Harder; // HARDEN = красное лицо (оранжевое = обычный Hard)
@@ -35,35 +31,48 @@ static GJGameLevel* cachedJavier() {
     level->m_songID = JAVIER_SONG_ID; // кастомный трек с Newgrounds
     level->m_audioTrack = 0;
 
+    // ВРЕМЕННАЯ ДИАГНОСТИКА v1.0.10: размер строки прямо в имени.
+    // На баннере будет видно: Javier [1262252] = ок, [NOFILE]/[EMPTY] = беда.
     auto path = Mod::get()->getResourcesDir() / "javier.txt";
     auto data = file::readString(path);
-    if (data.isOk()) {
-        level->m_levelString = data.unwrap();
-        log::info("Javier: levelString loaded, {} bytes", level->m_levelString.size());
-    } else {
+    if (data.isErr()) {
+        level->m_levelName = "Javier [NOFILE]";
+        level->m_levelString = "";
         log::error("Javier: failed to load javier.txt: {}", data.unwrapErr());
+    } else {
+        auto str = data.unwrap();
+        level->m_levelName = fmt::format("Javier [{}]", str.size());
+        level->m_levelString = std::move(str);
+        log::info("Javier: levelString loaded, {} bytes", level->m_levelString.size());
     }
-    level->retain(); // живёт всю сессию, везде один указатель
-    g_cachedJavier = level;
+}
+
+static GJGameLevel* createFullJavier() {
+    auto level = GJGameLevel::create();
+    fillJavier(level);
     return level;
+}
+
+static bool isOurJavier(GJGameLevel* level) {
+    return level && level->m_levelID == JAVIER_LEVEL_ID
+        && level->m_levelName.rfind("Javier [", 0) == 0;
 }
 
 class $modify(JavierLevelManager, GameLevelManager) {
     GJGameLevel* getMainLevel(int levelID, bool dontGetLevelString) {
-        (void)dontGetLevelString; // строка уже внутри кэшированного объекта
+        (void)dontGetLevelString; // строку грузим ВСЕГДА
         if (levelID == JAVIER_LEVEL_ID) {
-            return cachedJavier();
+            return createFullJavier();
         }
         return GameLevelManager::getMainLevel(levelID, dontGetLevelString);
     }
 };
 
-// Любое обновление страницы слота 23 — только нашим объектом
-// (лечит пустой баннер, если игра подсунет заглушку).
+// Если игра обновляет страницу слота 23 заглушкой — подменяем нашим полным объектом.
 class $modify(JavierLevelPage, LevelPage) {
     void updateDynamicPage(GJGameLevel* level) {
-        if (level && level->m_levelID == JAVIER_LEVEL_ID) {
-            LevelPage::updateDynamicPage(cachedJavier());
+        if (level && level->m_levelID == JAVIER_LEVEL_ID && !isOurJavier(level)) {
+            LevelPage::updateDynamicPage(createFullJavier());
             return;
         }
         LevelPage::updateDynamicPage(level);
@@ -77,20 +86,34 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         return true;
     }
 
-    // Красный фон только на странице Javier, на соседних — исходный цвет.
+    // Красный фон ТОЛЬКО на странице Javier.
+    // Чужие страницы не красим: запоминаем их цвет и кладём обратно,
+    // если там залип наш красный.
     void scrollLayerMoved(cocos2d::CCPoint position) {
         LevelSelectLayer::scrollLayerMoved(position);
-        this->applyBg();
-    }
-
-    void applyBg() {
-        if (g_javierPageIndex < 0 || !this->m_backgroundSprite) return;
+        if (!this->m_backgroundSprite) return;
         auto scroll = this->findScroll(this);
         if (!scroll) return;
-        if (scroll->m_page == g_javierPageIndex) {
+        int pg = scroll->m_page;
+        if (pg == g_javierPageIndex && g_javierPageIndex >= 0) {
             this->m_backgroundSprite->setColor(cocos2d::ccColor3B{255, 0, 0});
-        } else if (g_bgInit) {
-            this->m_backgroundSprite->setColor(g_origBgColor);
+        } else {
+            auto cur = this->m_backgroundSprite->getColor();
+            bool ours = (cur.r == 255 && cur.g == 0 && cur.b == 0);
+            auto it = g_pageColors.find(pg);
+            if (it != g_pageColors.end() && ours) {
+                this->m_backgroundSprite->setColor(it->second);
+            } else if (!ours) {
+                g_pageColors[pg] = cur;
+            }
+        }
+    }
+
+    void applyJavierBg() {
+        if (g_javierPageIndex < 0 || !this->m_backgroundSprite) return;
+        auto scroll = this->findScroll(this);
+        if (scroll && scroll->m_page == g_javierPageIndex) {
+            this->m_backgroundSprite->setColor(cocos2d::ccColor3B{255, 0, 0});
         }
     }
 
@@ -113,46 +136,30 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
             log::warn("Javier: scroll layer not found");
             return;
         }
-        if (!g_bgInit && this->m_backgroundSprite) {
-            g_origBgColor = this->m_backgroundSprite->getColor();
-            g_bgInit = true;
-        }
         auto objs = scroll->m_dynamicObjects;
-        auto javier = cachedJavier();
         bool changed = false;
 
         // 1) Убрать чужие записи слота 23 (заглушки "coming soon", дубли).
         for (int i = static_cast<int>(objs->count()) - 1; i >= 0; --i) {
             auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(static_cast<unsigned int>(i)));
-            if (lvl && lvl->m_levelID == JAVIER_LEVEL_ID && lvl != javier) {
+            if (lvl && lvl->m_levelID == JAVIER_LEVEL_ID && !isOurJavier(lvl)) {
                 objs->removeObjectAtIndex(static_cast<unsigned int>(i));
                 changed = true;
                 log::info("Javier: removed stale slot-23 entry at {}", i);
             }
         }
 
-        // 2) Наш Javier — ровно один. Если его нет — вставить строго после Dash.
-        int javierCount = 0;
+        // 2) Наш Javier должен быть ровно один; нет — вставить строго после Dash.
+        int ours = 0;
         int dashAt = -1;
         for (size_t i = 0; i < objs->count(); i++) {
             auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(static_cast<unsigned int>(i)));
             if (!lvl) continue;
-            if (lvl == javier) javierCount++;
+            if (isOurJavier(lvl)) ours++;
             if (lvl->m_levelID == DASH_LEVEL_ID) dashAt = static_cast<int>(i);
         }
-        if (javierCount > 1) {
-            bool kept = false;
-            for (int i = static_cast<int>(objs->count()) - 1; i >= 0; --i) {
-                if (objs->objectAtIndex(static_cast<unsigned int>(i)) == javier) {
-                    if (!kept) {
-                        kept = true;
-                    } else {
-                        objs->removeObjectAtIndex(static_cast<unsigned int>(i));
-                        changed = true;
-                    }
-                }
-            }
-        } else if (javierCount == 0) {
+        if (ours == 0) {
+            auto javier = GameLevelManager::sharedState()->getMainLevel(JAVIER_LEVEL_ID, false);
             int insertAt = (dashAt >= 0) ? dashAt + 1 : static_cast<int>(objs->count());
             objs->insertObject(javier, insertAt);
             changed = true;
@@ -164,12 +171,13 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         // 3) Актуальный индекс страницы Javier.
         g_javierPageIndex = -1;
         for (size_t i = 0; i < objs->count(); i++) {
-            if (objs->objectAtIndex(static_cast<unsigned int>(i)) == javier) {
+            auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(static_cast<unsigned int>(i)));
+            if (isOurJavier(lvl)) {
                 g_javierPageIndex = static_cast<int>(i);
                 break;
             }
         }
-        log::info("Javier v1.0.9: page {}", g_javierPageIndex);
-        this->applyBg();
+        log::info("Javier v1.0.10: page {}", g_javierPageIndex);
+        this->applyJavierBg();
     }
 };
