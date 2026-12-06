@@ -1,13 +1,14 @@
 #include <Geode/Geode.hpp>
 #include <Geode/modify/GameLevelManager.hpp>
-#include <Geode/modify/LevelSelectLayer.hpp>
 #include <Geode/modify/LevelPage.hpp>
+#include <Geode/modify/LevelSelectLayer.hpp>
+#include <Geode/modify/PlayLayer.hpp>
 
 using namespace geode::prelude;
 
 // Javier — главный уровень в слоте 24, сразу после заглушки 23.
-// v1.0.12: НИКАКОЙ покраски фона (фоны/земля на 100% как в ваниле),
-// привязка страницы к полному объекту ищет по всем страницам.
+// v1.0.13: объект подменяется во ВСЕХ точках заполнения страниц,
+// плюс страховка на входе в уровень.
 constexpr int JAVIER_LEVEL_ID = 24;
 constexpr int PREV_LEVEL_ID = 23; // вставляем сразу после него (заглушка "coming soon")
 constexpr int DASH_LEVEL_ID = 22; // запасной ориентир
@@ -76,6 +77,18 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         if (!LevelSelectLayer::init(page)) return false;
         this->ensureJavierPage();
         return true;
+    }
+
+    // Главная точка заполнения страниц: через неё проходит КАЖДАЯ страница
+    // при построении и обновлении. Заглушку слота 24 меняем на полный объект.
+    void updatePageWithObject(CCObject* layer, CCObject* object) {
+        if (auto lvl = typeinfo_cast<GJGameLevel*>(object)) {
+            if (lvl->m_levelID == JAVIER_LEVEL_ID && !isOurJavier(lvl)) {
+                LevelSelectLayer::updatePageWithObject(layer, createFullJavier());
+                return;
+            }
+        }
+        LevelSelectLayer::updatePageWithObject(layer, object);
     }
 
     // Ищем скролл по типу, а не по childID — ID могут отличаться между версиями.
@@ -162,6 +175,28 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
                 }
             }
         }
-        log::info("Javier v1.0.12: page {}", g_javierPageIndex);
+        log::info("Javier v1.0.13: page {}", g_javierPageIndex);
+    }
+};
+
+// Последняя страховка: на входе в уровень строка обязана быть на месте.
+// Если объект пришёл пустой — грузим прямо здесь.
+// Имя "Javier [FIXED]" в паузе = объект пришёл пустой (доложишь — буду знать).
+class $modify(JavierPlayLayer, PlayLayer) {
+    bool init(GJGameLevel* level, bool dontCreateObjects) {
+        if (level && level->m_levelID == JAVIER_LEVEL_ID && level->m_levelString.empty()) {
+            auto path = Mod::get()->getResourcesDir() / "javier.txt";
+            auto data = file::readString(path);
+            if (data.isOk()) {
+                level->m_levelString = data.unwrap();
+                level->m_levelName = "Javier [FIXED]";
+                log::info("Javier: rescued empty string at PlayLayer, {} bytes",
+                    level->m_levelString.size());
+            } else {
+                level->m_levelName = "Javier [NOFILE]";
+                log::error("Javier: javier.txt missing at PlayLayer!");
+            }
+        }
+        return PlayLayer::init(level, dontCreateObjects);
     }
 };
