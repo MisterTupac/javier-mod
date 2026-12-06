@@ -4,11 +4,14 @@
 
 using namespace geode::prelude;
 
-// Javier — новый главный уровень сразу после Dash.
-// Slot 23 (в 2.209 заглушка "coming soon" для Explorers): подменяем и данные,
-// и вставляем свою страницу в скролл сразу после Dash (ID 22).
+// Javier — главный уровень в слоте 23 (в 2.209 заглушка "coming soon").
+// Стратегия: ЗАМЕНЯЕМ объект слота 23 на месте, индексы страниц не сдвигаются,
+// поэтому Tower и остальные страницы не ломаются.
 constexpr int JAVIER_LEVEL_ID = 23;
 constexpr int DASH_LEVEL_ID = 22;
+
+// Индекс страницы Javier в скролле (для красного фона). -1 = пока неизвестен.
+static int g_javierPageIndex = -1;
 
 static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
     auto level = GJGameLevel::create();
@@ -18,7 +21,7 @@ static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
     level->m_levelType = GJLevelType::Main;
     level->m_difficulty = GJDifficulty::Demon;
     level->m_demon = true;
-    level->m_demonDifficulty = 5; // Extreme Demon
+    level->m_demonDifficulty = 5; // Extreme Demon — максимальная сложность
     level->m_stars = 10;
     level->m_coins = 3;
     level->m_audioTrack = 21; // трек Dash (официальный саундтрек)
@@ -28,6 +31,7 @@ static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
         auto data = file::readString(path);
         if (data.isOk()) {
             level->m_levelString = data.unwrap();
+            log::info("Javier: levelString loaded, {} bytes", level->m_levelString.size());
         } else {
             log::error("Javier: failed to load javier.txt: {}", data.unwrapErr());
         }
@@ -49,6 +53,14 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         if (!LevelSelectLayer::init(page)) return false;
         this->insertJavierPage();
         return true;
+    }
+
+    // Красный фон именно на странице Javier.
+    cocos2d::ccColor3B colorForPage(int page) {
+        if (page == g_javierPageIndex) {
+            return cocos2d::ccColor3B{255, 0, 0};
+        }
+        return LevelSelectLayer::colorForPage(page);
     }
 
     // Ищем скролл по типу, а не по childID — ID могут отличаться между версиями.
@@ -75,10 +87,13 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
             log::warn("Javier: dynamic objects empty");
             return;
         }
-        // Уже вставлен?
+        // Уже стоит наш уровень?
         for (size_t i = 0; i < objs->count(); i++) {
             if (auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
-                if (lvl->m_levelID == JAVIER_LEVEL_ID) return;
+                if (lvl->m_levelID == JAVIER_LEVEL_ID && lvl->m_levelName == "Javier") {
+                    g_javierPageIndex = static_cast<int>(i);
+                    return;
+                }
             }
         }
         auto javier = GameLevelManager::sharedState()->getMainLevel(JAVIER_LEVEL_ID, false);
@@ -86,7 +101,19 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
             log::error("Javier: failed to resolve level object");
             return;
         }
-        // Вставляем строго после Dash (22). Если Dash не нашли — в конец.
+        // План А: заменить заглушку слота 23 на месте (без сдвига страниц).
+        for (size_t i = 0; i < objs->count(); i++) {
+            if (auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
+                if (lvl->m_levelID == JAVIER_LEVEL_ID) {
+                    objs->replaceObjectAtIndex(static_cast<unsigned int>(i), javier);
+                    scroll->updatePages();
+                    g_javierPageIndex = static_cast<int>(i);
+                    log::info("Javier: replaced slot 23 at index {}", i);
+                    return;
+                }
+            }
+        }
+        // План Б: слота 23 нет — вставляем строго после Dash (22), иначе в конец.
         int insertAt = static_cast<int>(objs->count());
         for (size_t i = 0; i < objs->count(); i++) {
             if (auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
@@ -98,6 +125,7 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         }
         objs->insertObject(javier, insertAt);
         scroll->updatePages();
+        g_javierPageIndex = insertAt;
         log::info("Javier: page inserted at index {}", insertAt);
     }
 };
