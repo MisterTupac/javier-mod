@@ -81,7 +81,7 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
                 if (lvl->m_levelID == JAVIER_LEVEL_ID) return;
             }
         }
-        auto javier = GameLevelManager::sharedState()->getMainLevel(JAVIER_LEVEL_ID, true);
+        auto javier = GameLevelManager::sharedState()->getMainLevel(JAVIER_LEVEL_ID, false);
         if (!javier) {
             log::error("Javier: failed to resolve level object");
             return;
