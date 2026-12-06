@@ -10,7 +10,7 @@
 	"name": "Geometry Full",
 	"developer": "JavierCreator",
 	"description": "Adds an official-style 2.2 Harder level named Javier right after Dash with hyper-dense 2.2 decoration (~82k objects), camera triggers, shaders, and Swing/Wave gameplay.",
-	"version": "v1.0.11",
+	"version": "v1.0.12",
 	"resources": {
 		"files": [
 			"resources/javier.txt"
