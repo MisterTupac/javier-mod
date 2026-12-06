@@ -4,9 +4,11 @@
 
 using namespace geode::prelude;
 
-// Javier — новый главный уровень сразу после Dash (слот 23).
-// LevelString лежит в resources/javier.txt (gzip+base64, GD 2.2, ~82k объектов).
+// Javier — новый главный уровень сразу после Dash.
+// Slot 23 (в 2.209 заглушка "coming soon" для Explorers): подменяем и данные,
+// и вставляем свою страницу в скролл сразу после Dash (ID 22).
 constexpr int JAVIER_LEVEL_ID = 23;
+constexpr int DASH_LEVEL_ID = 22;
 
 static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
     auto level = GJGameLevel::create();
@@ -45,31 +47,57 @@ class $modify(JavierLevelManager, GameLevelManager) {
 class $modify(JavierSelectLayer, LevelSelectLayer) {
     bool init(int page) {
         if (!LevelSelectLayer::init(page)) return false;
+        this->insertJavierPage();
+        return true;
+    }
 
-        // Вставляем Javier в скролл главных уровней, перед последней страницей.
-        // Обёрнуто в проверки, чтобы не крашить меню на разных платформах.
-        if (auto scrollLayer = typeinfo_cast<BoomScrollLayer*>(this->getChildByID("level-scroll-layer"))) {
-            if (scrollLayer->m_dynamicObjects) {
-                auto javierLevel = GameLevelManager::sharedState()->getMainLevel(JAVIER_LEVEL_ID, true);
-                if (javierLevel && scrollLayer->m_dynamicObjects->count() > 0) {
-                    bool alreadyThere = false;
-                    for (size_t i = 0; i < scrollLayer->m_dynamicObjects->count(); i++) {
-                        if (auto lvl = typeinfo_cast<GJGameLevel*>(scrollLayer->m_dynamicObjects->objectAtIndex(i))) {
-                            if (lvl->m_levelID == JAVIER_LEVEL_ID) {
-                                alreadyThere = true;
-                                break;
-                            }
-                        }
-                    }
-                    if (!alreadyThere) {
-                        int insertIndex = static_cast<int>(scrollLayer->m_dynamicObjects->count()) - 1;
-                        if (insertIndex < 0) insertIndex = 0;
-                        scrollLayer->m_dynamicObjects->insertObject(javierLevel, insertIndex);
-                        scrollLayer->updatePages();
-                    }
+    // Ищем скролл по типу, а не по childID — ID могут отличаться между версиями.
+    BoomScrollLayer* findScroll(CCNode* node) {
+        if (!node) return nullptr;
+        if (auto scroll = typeinfo_cast<BoomScrollLayer*>(node)) return scroll;
+        auto children = node->getChildren();
+        if (!children) return nullptr;
+        for (size_t i = 0; i < children->count(); i++) {
+            auto found = this->findScroll(static_cast<CCNode*>(children->objectAtIndex(i)));
+            if (found) return found;
+        }
+        return nullptr;
+    }
+
+    void insertJavierPage() {
+        auto scroll = this->findScroll(this);
+        if (!scroll) {
+            log::warn("Javier: scroll layer not found");
+            return;
+        }
+        auto objs = scroll->m_dynamicObjects;
+        if (!objs || objs->count() == 0) {
+            log::warn("Javier: dynamic objects empty");
+            return;
+        }
+        // Уже вставлен?
+        for (size_t i = 0; i < objs->count(); i++) {
+            if (auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
+                if (lvl->m_levelID == JAVIER_LEVEL_ID) return;
+            }
+        }
+        auto javier = GameLevelManager::sharedState()->getMainLevel(JAVIER_LEVEL_ID, true);
+        if (!javier) {
+            log::error("Javier: failed to resolve level object");
+            return;
+        }
+        // Вставляем строго после Dash (22). Если Dash не нашли — в конец.
+        int insertAt = static_cast<int>(objs->count());
+        for (size_t i = 0; i < objs->count(); i++) {
+            if (auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
+                if (lvl->m_levelID == DASH_LEVEL_ID) {
+                    insertAt = static_cast<int>(i) + 1;
+                    break;
                 }
             }
         }
-        return true;
+        objs->insertObject(javier, insertAt);
+        scroll->updatePages();
+        log::info("Javier: page inserted at index {}", insertAt);
     }
 };
