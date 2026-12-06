@@ -143,6 +143,6 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
             "levelString: {} bytes\npage index: {}\nsongID: {}\ndemonDiff: {}",
             lvl->m_levelString.size(), g_javierPageIndex, lvl->m_songID, lvl->m_demonDifficulty
         );
-        FLAlertLayer::create("Javier v1.0.6", msg, "OK")->show();
+        FLAlertLayer::create("Javier v1.0.7", msg, "OK")->show();
     }
 };
