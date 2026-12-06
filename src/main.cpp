@@ -9,11 +9,14 @@ using namespace geode::prelude;
 // поэтому Tower и остальные страницы не ломаются.
 constexpr int JAVIER_LEVEL_ID = 23;
 constexpr int DASH_LEVEL_ID = 22;
+constexpr int JAVIER_SONG_ID = 508054; // At The Speed Of Light (Newgrounds)
 
 // Индекс страницы Javier в скролле (для красного фона). -1 = пока неизвестен.
 static int g_javierPageIndex = -1;
+static bool g_debugShown = false;
 
 static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
+    (void)dontGetLevelString; // строку грузим ВСЕГДА: страница может перечитать объект без неё
     auto level = GJGameLevel::create();
     level->m_levelID = JAVIER_LEVEL_ID;
     level->m_levelName = "Javier";
@@ -21,20 +24,19 @@ static GJGameLevel* createJavierLevel(bool dontGetLevelString) {
     level->m_levelType = GJLevelType::Main;
     level->m_difficulty = GJDifficulty::Demon;
     level->m_demon = true;
-    level->m_demonDifficulty = 5; // Extreme Demon — максимальная сложность
+    level->m_demonDifficulty = 7; // Extreme Demon — максимальная сложность (красное лицо)
     level->m_stars = 10;
     level->m_coins = 3;
-    level->m_audioTrack = 21; // трек Dash (официальный саундтрек)
+    level->m_songID = JAVIER_SONG_ID; // кастомный трек с Newgrounds
+    level->m_audioTrack = 0;
 
-    if (!dontGetLevelString) {
-        auto path = Mod::get()->getResourcesDir() / "javier.txt";
-        auto data = file::readString(path);
-        if (data.isOk()) {
-            level->m_levelString = data.unwrap();
-            log::info("Javier: levelString loaded, {} bytes", level->m_levelString.size());
-        } else {
-            log::error("Javier: failed to load javier.txt: {}", data.unwrapErr());
-        }
+    auto path = Mod::get()->getResourcesDir() / "javier.txt";
+    auto data = file::readString(path);
+    if (data.isOk()) {
+        level->m_levelString = data.unwrap();
+        log::info("Javier: levelString loaded, {} bytes", level->m_levelString.size());
+    } else {
+        log::error("Javier: failed to load javier.txt: {}", data.unwrapErr());
     }
     return level;
 }
@@ -55,12 +57,14 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         return true;
     }
 
-    // Красный фон именно на странице Javier.
-    cocos2d::ccColor3B colorForPage(int page) {
-        if (page == g_javierPageIndex) {
-            return cocos2d::ccColor3B{255, 0, 0};
+    // Красный фон именно на странице Javier (перехват скролла, т.к. colorForPage не виртуальный).
+    void scrollLayerMoved(cocos2d::CCPoint position) {
+        LevelSelectLayer::scrollLayerMoved(position);
+        if (g_javierPageIndex < 0 || !this->m_backgroundSprite) return;
+        auto scroll = this->findScroll(this);
+        if (scroll && scroll->m_page == g_javierPageIndex) {
+            this->m_backgroundSprite->setColor(cocos2d::ccColor3B{255, 0, 0});
         }
-        return LevelSelectLayer::colorForPage(page);
     }
 
     // Ищем скролл по типу, а не по childID — ID могут отличаться между версиями.
@@ -92,6 +96,7 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
             if (auto lvl = typeinfo_cast<GJGameLevel*>(objs->objectAtIndex(i))) {
                 if (lvl->m_levelID == JAVIER_LEVEL_ID && lvl->m_levelName == "Javier") {
                     g_javierPageIndex = static_cast<int>(i);
+                    this->showDebugPopup(lvl);
                     return;
                 }
             }
@@ -109,6 +114,7 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
                     scroll->updatePages();
                     g_javierPageIndex = static_cast<int>(i);
                     log::info("Javier: replaced slot 23 at index {}", i);
+                    this->showDebugPopup(javier);
                     return;
                 }
             }
@@ -127,5 +133,16 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
         scroll->updatePages();
         g_javierPageIndex = insertAt;
         log::info("Javier: page inserted at index {}", insertAt);
+        this->showDebugPopup(javier);
+    }
+
+    void showDebugPopup(GJGameLevel* lvl) {
+        if (g_debugShown || !lvl) return;
+        g_debugShown = true;
+        std::string msg = fmt::format(
+            "levelString: {} bytes\npage index: {}\nsongID: {}\ndemonDiff: {}",
+            lvl->m_levelString.size(), g_javierPageIndex, lvl->m_songID, lvl->m_demonDifficulty
+        );
+        FLAlertLayer::create("Javier v1.0.6", msg, "OK")->show();
     }
 };
