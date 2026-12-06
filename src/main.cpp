@@ -7,8 +7,9 @@
 using namespace geode::prelude;
 
 // Javier — главный уровень в слоте 24, сразу после заглушки 23.
-// v1.0.13: объект подменяется во ВСЕХ точках заполнения страниц,
-// плюс страховка на входе в уровень.
+// v1.0.14: объект подменяется во ВСЕХ точках заполнения страниц,
+// красный фон только на видимой странице Javier (без борьбы с игрой),
+// страховка на входе в уровень.
 constexpr int JAVIER_LEVEL_ID = 24;
 constexpr int PREV_LEVEL_ID = 23; // вставляем сразу после него (заглушка "coming soon")
 constexpr int DASH_LEVEL_ID = 22; // запасной ориентир
@@ -81,14 +82,25 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
 
     // Главная точка заполнения страниц: через неё проходит КАЖДАЯ страница
     // при построении и обновлении. Заглушку слота 24 меняем на полный объект.
+    // Красный фон — только если это видимая страница Javier (без борьбы с игрой).
     void updatePageWithObject(CCObject* layer, CCObject* object) {
+        GJGameLevel* useObj = nullptr;
         if (auto lvl = typeinfo_cast<GJGameLevel*>(object)) {
-            if (lvl->m_levelID == JAVIER_LEVEL_ID && !isOurJavier(lvl)) {
-                LevelSelectLayer::updatePageWithObject(layer, createFullJavier());
-                return;
+            if (lvl->m_levelID == JAVIER_LEVEL_ID) {
+                useObj = isOurJavier(lvl) ? lvl : createFullJavier();
             }
         }
-        LevelSelectLayer::updatePageWithObject(layer, object);
+        LevelSelectLayer::updatePageWithObject(layer, useObj ? (CCObject*)useObj : object);
+        if (useObj) this->maybePaintJavierBg();
+    }
+
+    // Красный фон только на видимой странице Javier. Остальное не трогаем.
+    void maybePaintJavierBg() {
+        if (g_javierPageIndex < 0 || !this->m_backgroundSprite) return;
+        auto scroll = this->findScroll(this);
+        if (scroll && scroll->m_page == g_javierPageIndex) {
+            this->m_backgroundSprite->setColor(cocos2d::ccColor3B{255, 0, 0});
+        }
     }
 
     // Ищем скролл по типу, а не по childID — ID могут отличаться между версиями.
@@ -175,7 +187,8 @@ class $modify(JavierSelectLayer, LevelSelectLayer) {
                 }
             }
         }
-        log::info("Javier v1.0.13: page {}", g_javierPageIndex);
+        this->maybePaintJavierBg();
+        log::info("Javier v1.0.14: page {}", g_javierPageIndex);
     }
 };
 
